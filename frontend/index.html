@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Рекомендации</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Helvetica, Arial, Apple Color Emoji, Segoe UI Emoji;
+            line-height: 1.6;
+            color: #333;
+            background-color: #f5f5f5;
+        }
+
+        .container {
+            max-width: 720px;
+            margin: 40px auto;
+            padding: 20px;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        h1 {
+            color: #2c3e50;
+            margin-bottom: 10px;
+        }
+
+        .subtitle {
+            color: #666;
+            margin-bottom: 20px;
+        }
+
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        select, button {
+            padding: 8px 12px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+
+        button {
+            background: #3498db;
+            color: white;
+            border: none;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        button:hover {
+            background: #2980b9;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 20px;
+            color: #666;
+        }
+
+        .recommendation {
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            padding: 16px;
+            margin-bottom: 16px;
+            background: #fafafa;
+            transition: box-shadow 0.2s;
+        }
+
+        .recommendation:hover {
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+
+        .type-badge {
+            display: inline-block;
+            padding: 4px 8px;
+            background: #ecf0f1;
+            color: #2c3e50;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: 500;
+            text-transform: uppercase;
+            margin-bottom: 8px;
+        }
+
+        .type-book { background: #e8f5e8; color: #2d5a2d; }
+        .type-movie { background: #e8f0ff; color: #1e3a8a; }
+        .type-series { background: #fff3e0; color: #b45309; }
+        .type-podcast { background: #f3e8ff; color: #6b21a8; }
+
+        .title {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: #2c3e50;
+        }
+
+        .description {
+            margin-bottom: 12px;
+            white-space: pre-wrap;
+            color: #555;
+        }
+
+        .timestamp {
+            font-size: 12px;
+            color: #888;
+        }
+
+        .empty {
+            text-align: center;
+            color: #666;
+            padding: 40px;
+            font-style: italic;
+        }
+
+        .error {
+            background: #fee;
+            color: #c33;
+            padding: 12px;
+            border-radius: 4px;
+            margin-bottom: 20px;
+            border-left: 4px solid #c33;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Последние рекомендации</h1>
+        <p class="subtitle">Простой фронтенд на HTML/CSS/JS читает записи из таблицы <code>recommendations</code>.</p>
+
+        <div class="controls">
+            <label>
+                Фильтр по типу:
+                <select id="filterType">
+                    <option value="">Все</option>
+                    <option value="book">Книга</option>
+                    <option value="movie">Фильм</option>
+                    <option value="series">Сериал</option>
+                    <option value="podcast">Подкаст</option>
+                </select>
+            </label>
+            <button onclick="loadRecommendations()">Обновить</button>
+        </div>
+
+        <div id="error" class="error" style="display: none;"></div>
+        <div id="loading" class="loading" style="display: none;">Загрузка...</div>
+        <div id="content"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script>
+        // Supabase configuration from external config file
+        const SUPABASE_URL = window.CONFIG.SUPABASE_URL;
+        const SUPABASE_ANON_KEY = window.CONFIG.SUPABASE_ANON_KEY;
+
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        let allRecommendations = [];
+        let filteredRecommendations = [];
+
+        async function loadRecommendations() {
+            const loadingEl = document.getElementById('loading');
+            const errorEl = document.getElementById('error');
+            const contentEl = document.getElementById('content');
+
+            loadingEl.style.display = 'block';
+            errorEl.style.display = 'none';
+            contentEl.innerHTML = '';
+
+            try {
+                const { data, error } = await supabase
+                    .from('recommendations')
+                    .select('id,user_id,type,title,description,created_at')
+                    .order('created_at', { ascending: false })
+                    .limit(20);
+
+                if (error) throw error;
+
+                allRecommendations = data || [];
+                applyFilter();
+                renderRecommendations();
+
+            } catch (err) {
+                console.error('Error loading recommendations:', err);
+                errorEl.textContent = `Ошибка загрузки: ${err.message}`;
+                errorEl.style.display = 'block';
+            } finally {
+                loadingEl.style.display = 'none';
+            }
+        }
+
+        function applyFilter() {
+            const filterType = document.getElementById('filterType').value;
+            if (!filterType) {
+                filteredRecommendations = allRecommendations;
+            } else {
+                filteredRecommendations = allRecommendations.filter(item => item.type === filterType);
+            }
+        }
+
+        function renderRecommendations() {
+            const contentEl = document.getElementById('content');
+
+            if (filteredRecommendations.length === 0) {
+                contentEl.innerHTML = '<div class="empty">Нет данных.</div>';
+                return;
+            }
+
+            const html = filteredRecommendations.map(item => `
+                <div class="recommendation">
+                    <div class="type-badge type-${item.type}">${item.type}</div>
+                    <div class="title">${escapeHtml(item.title)}</div>
+                    <div class="description">${escapeHtml(item.description)}</div>
+                    <div class="timestamp">${new Date(item.created_at).toLocaleString()}</div>
+                </div>
+            `).join('');
+
+            contentEl.innerHTML = html;
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // Event listeners
+        document.getElementById('filterType').addEventListener('change', () => {
+            applyFilter();
+            renderRecommendations();
+        });
+
+        // Load recommendations on page load
+        document.addEventListener('DOMContentLoaded', loadRecommendations);
+    </script>
+</body>
+</html>
